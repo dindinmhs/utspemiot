@@ -1,17 +1,16 @@
-#include <DHT.h>
+#include <WiFi.h>
 #include <PubSubClient.h>
 #include <ArduinoJson.h>
-#include <WiFi.h>
+#include <DHT.h>
 
-const char* ssid = "Pam2";
-const char* password = "12345678";
+const char* ssid = "Wokwi-GUEST";
+const char* password = "";
 const char* mqtt_server = "broker.hivemq.com";
 
-#define DHTPIN 4
-#define LDRPIN 34
-#define RELAYPIN 12
-
-#define DHTTYPE DHT11
+#define DHTPIN 15       
+#define LDRPIN 34       
+#define RELAYPIN 12     
+#define DHTTYPE DHT22   
 
 DHT dht(DHTPIN, DHTTYPE);
 WiFiClient espClient;
@@ -21,60 +20,57 @@ unsigned long lastMonitoring = 0;
 unsigned long lastDatabase = 0;
 
 void setup_wifi() {
+  delay(100);
+  Serial.print("Connecting to ");
+  Serial.println(ssid);
+
   WiFi.begin(ssid, password);
-  Serial.print("Connecting to WiFi");
 
-  unsigned long startAttemptTime = millis();
-  const unsigned long wifiTimeout = 15000;
-
-  while (WiFi.status() != WL_CONNECTED && millis() - startAttemptTime < wifiTimeout) {
-    Serial.print(".");
+  while (WiFi.status() != WL_CONNECTED) {
     delay(500);
+    Serial.print(".");
   }
 
-  if (WiFi.status() == WL_CONNECTED) {
-    Serial.println("\nWiFi connected!");
-    Serial.print("IP Address: ");
-    Serial.println(WiFi.localIP());
-  } else {
-    Serial.println("\nFailed to connect to WiFi");
-  }
+  Serial.println("");
+  Serial.println("WiFi connected!");
+  Serial.print("IP Address: ");
+  Serial.println(WiFi.localIP());
 }
 
 void reconnect() {
   while (!client.connected()) {
     Serial.print("Attempting MQTT connection...");
-    if (client.connect("ESP32_Client")) {
-      Serial.println("Connected to MQTT broker");
+    if (client.connect("ESP32Client_Wokwi")) {
+      Serial.println("Connected!");
     } else {
       Serial.print("failed, rc=");
       Serial.print(client.state());
-      Serial.println(" retrying in 2 seconds");
-      delay(2000);
+      Serial.println(" retrying in 3 seconds...");
+      delay(3000);
     }
   }
 }
 
 void setup() {
   Serial.begin(115200);
-  delay(3000);
   setup_wifi();
 
-  pinMode(RELAYPIN, OUTPUT);
-  digitalWrite(RELAYPIN, HIGH);
-  
   dht.begin();
+  pinMode(RELAYPIN, OUTPUT);
+  digitalWrite(RELAYPIN, HIGH); 
 
   client.setServer(mqtt_server, 1883);
   client.setBufferSize(512);
 }
 
 void loop() {
-  if (!client.connected()) reconnect();
+  if (!client.connected()) {
+    reconnect();
+  }
   client.loop();
-  
+
   unsigned long now = millis();
-  
+
   float h = dht.readHumidity();
   float t = dht.readTemperature();
   int ldrValue = analogRead(LDRPIN);
@@ -85,25 +81,23 @@ void loop() {
   }
 
   if (ldrValue > 2000) {
-    digitalWrite(RELAYPIN, LOW);
+    digitalWrite(RELAYPIN, HIGH); 
   } else {
-    digitalWrite(RELAYPIN, HIGH);
+    digitalWrite(RELAYPIN, LOW); 
   }
 
   if (now - lastMonitoring > 1000) {
     lastMonitoring = now;
-    
+
     StaticJsonDocument<200> monitorDoc;
-    monitorDoc["t"] = t;
-    monitorDoc["h"] = h;
+    monitorDoc["temperature"] = t;
+    monitorDoc["humidity"] = h;
     monitorDoc["ldr"] = ldrValue;
-    
+
     char monitorBuffer[200];
     serializeJson(monitorDoc, monitorBuffer);
-    
-    bool success = client.publish("/iot/monitoring", monitorBuffer);
-    
-    if (success) {
+
+    if (client.publish("/iot/monitoring", monitorBuffer)) {
       Serial.println("=== MONITORING DATA ===");
       Serial.println(monitorBuffer);
     } else {
@@ -113,18 +107,16 @@ void loop() {
 
   if (now - lastDatabase > 10000) {
     lastDatabase = now;
-    
+
     StaticJsonDocument<200> dbDoc;
-    dbDoc["t"] = t;
-    dbDoc["h"] = h;
+    dbDoc["temperature"] = t;
+    dbDoc["humidity"] = h;
     dbDoc["ldr"] = ldrValue;
-    
+
     char dbBuffer[200];
     serializeJson(dbDoc, dbBuffer);
-    
-    bool success = client.publish("/iot/database", dbBuffer);
-    
-    if (success) {
+
+    if (client.publish("wokwi/esp32/database", dbBuffer)) {
       Serial.println("=== DATABASE DATA (10s) ===");
       Serial.println(dbBuffer);
     } else {
@@ -132,13 +124,13 @@ void loop() {
     }
   }
 
-  Serial.print(F("Temp: "));
+  Serial.print("Temp: ");
   Serial.print(t);
-  Serial.print(F("°C | Humidity: "));
+  Serial.print("°C | Humidity: ");
   Serial.print(h);
-  Serial.print(F("% | LDR: "));
+  Serial.print("% | LDR: ");
   Serial.println(ldrValue);
   Serial.println("-------------------");
-  
+
   delay(100);
 }
